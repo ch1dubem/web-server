@@ -1,23 +1,36 @@
+from http.client import HTTPException
 import socket
 
+from request import read_environ
 
-RESPONSE = (
+
+OK_HEADERS = (
     b"HTTP/1.1 200 OK\r\n"
     b"Connection: close\r\n"
     b"\r\n"
-    b"Hello, World!\n"
 )
 
 
-def handle_request(client):
-    request = client.recv(1024)
-    if not request:
+def greeting(environ):
+    if environ["REQUEST_METHOD"] == "HEAD":
+        return b""
+    return b"Hello, World!\n"
+
+
+def handle_request(client, application=greeting, server_address=("127.0.0.1", 8888)):
+    try:
+        with client.makefile("rb") as stream:
+            environ = read_environ(stream, server_address)
+    except (ValueError, HTTPException):
+        client.sendall(b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n")
         return
-    print(request.decode("utf-8", errors="replace"), flush=True)
-    client.sendall(RESPONSE)
+
+    if environ is not None:
+        body = application(environ)
+        client.sendall(OK_HEADERS + body)
 
 
-def serve_forever(host="127.0.0.1", port=8888):
+def serve_forever(host="127.0.0.1", port=8888, application=greeting):
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
         listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         listener.bind((host, port))
@@ -27,7 +40,7 @@ def serve_forever(host="127.0.0.1", port=8888):
             client, _ = listener.accept()
             with client:
                 try:
-                    handle_request(client)
+                    handle_request(client, application, listener.getsockname())
                 except ConnectionError:
                     continue
 
