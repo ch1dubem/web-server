@@ -6,6 +6,8 @@ import signal
 import socket
 import subprocess
 import sys
+import time
+from http.client import HTTPConnection
 
 import pytest
 
@@ -23,9 +25,9 @@ def receive_all(client):
 
 
 @contextmanager
-def running(script):
+def running(script, *args):
     process = subprocess.Popen(
-        [sys.executable, "-B", script, "--port", "0"],
+        [sys.executable, "-B", script, *args, "--port", "0"],
         cwd=ROOT, stdout=subprocess.PIPE, text=True, start_new_session=True,
     )
     try:
@@ -73,3 +75,40 @@ def test_forked_server_finishes_other_clients_while_first_waits():
             assert not select.select([slow], [], [], 0)[0]
             slow.sendall(b"Host: localhost\r\n\r\n")
             assert receive_all(slow).endswith(b"Hello, World!\n")
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="Unix fork required")
+def test_wsgi_workers_are_reaped_while_listener_is_idle(tmp_path, monkeypatch):
+    (tmp_path / "worker_info.py").write_text(
+        "import os\n"
+        "def app(env, start_response):\n"
+        "    start_response('200 OK', [('Content-Type', 'text/plain')])\n"
+        "    return [f\"{os.getpid()} {env['wsgi.multiprocess']}\".encode()]\n"
+    )
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path))
+    with running("forkserver.py", "worker_info:app") as (parent, port):
+        workers = set()
+        for _ in range(6):
+            client = HTTPConnection("127.0.0.1", port, timeout=3)
+            try:
+                client.request("GET", "/")
+                response = client.getresponse()
+                assert response.status == 200
+                pid, flag = response.read().split()
+                assert flag == b"True" and int(pid) != parent.pid
+                workers.add(int(pid))
+            finally:
+                client.close()
+        assert len(workers) == 6
+
+        deadline = time.monotonic() + 3
+        while workers and time.monotonic() < deadline:
+            for pid in workers.copy():
+                try:
+                    os.kill(pid, 0)
+                except ProcessLookupError:
+                    workers.remove(pid)
+            if workers:
+                time.sleep(0.01)
+        assert not workers
+        assert parent.poll() is None

@@ -37,8 +37,10 @@ def test_parent_releases_client_and_keeps_listener(monkeypatch, sockets):
 def test_child_closes_listener_and_client_before_exit(monkeypatch, sockets, failure, status):
     listener, client = sockets
     monkeypatch.setattr(forkserver.os, "fork", lambda: 0)
+    monkeypatch.setattr(forkserver.signal, "signal", Mock())
 
-    def handler(connected, server_address):
+    def handler(connected, server_address, *, wsgi_app, multiprocess):
+        assert wsgi_app is None and multiprocess is True
         listener.close.assert_called_once()
         assert connected is client and server_address == ("127.0.0.1", 1234)
         if failure:
@@ -64,3 +66,11 @@ def test_failed_fork_releases_client(monkeypatch, sockets):
         forkserver.fork_request(listener, client)
     client.close.assert_called_once()
     listener.close.assert_not_called()
+
+
+@pytest.mark.parametrize("end", [(0, 0), ChildProcessError()])
+def test_reap_workers_drains_all_ready_children(monkeypatch, end):
+    wait = Mock(side_effect=[(101, 0), (102, 0), end])
+    monkeypatch.setattr(forkserver.os, "waitpid", wait)
+    forkserver.reap_workers(None, None)
+    assert [call.args for call in wait.call_args_list] == [(-1, forkserver.os.WNOHANG)] * 3

@@ -15,7 +15,7 @@ def parse_request_line(line):
     return method, unquote_to_bytes(path.encode("latin-1")).decode("latin-1"), query, version
 
 
-def read_environ(stream, server_address):
+def read_environ(stream, server_address, *, multiprocess=False):
     """Read one HTTP request and return its application environment, or None at EOF."""
     line = stream.readline(8193)
     if not line:
@@ -42,7 +42,7 @@ def read_environ(stream, server_address):
         "SERVER_NAME": host, "SERVER_PORT": str(port),
         "wsgi.version": (1, 0), "wsgi.url_scheme": "http",
         "wsgi.input": BytesIO(body), "wsgi.errors": sys.stderr,
-        "wsgi.multithread": False, "wsgi.multiprocess": False, "wsgi.run_once": False,
+        "wsgi.multithread": False, "wsgi.multiprocess": multiprocess, "wsgi.run_once": False,
     }
     for name, value in headers.items():
         key = name.upper().replace("-", "_")

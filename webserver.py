@@ -13,10 +13,10 @@ def greeting(environ):
     return b"Hello, World!\n"
 
 
-def handle_request(client, application=greeting, server_address=("127.0.0.1", 8888), *, wsgi_app=None):
+def handle_request(client, application=greeting, server_address=("127.0.0.1", 8888), *, wsgi_app=None, multiprocess=False):
     try:
         with client.makefile("rb") as stream:
-            environ = read_environ(stream, server_address)
+            environ = read_environ(stream, server_address, multiprocess=multiprocess)
     except (ValueError, HTTPException):
         client.sendall(b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n")
         return

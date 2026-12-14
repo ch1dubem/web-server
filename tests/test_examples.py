@@ -7,13 +7,14 @@ import sys
 import pytest
 
 
+@pytest.mark.parametrize("script", ["webserver.py", "forkserver.py"])
 @pytest.mark.parametrize("module,name", [
     ("plain", "plain WSGI"), ("pyramid_app", "Pyramid"),
     ("flask_app", "Flask"), ("django_app", "Django"),
 ])
-def test_hello_over_http(module, name):
+def test_hello_over_http(module, name, script):
     server = subprocess.Popen(
-        [sys.executable, "-B", "webserver.py", f"examples.{module}:app", "--port", "0"],
+        [sys.executable, "-B", script, f"examples.{module}:app", "--port", "0"],
         cwd=Path(__file__).resolve().parents[1], stdout=subprocess.PIPE, text=True,
     )
     try:
